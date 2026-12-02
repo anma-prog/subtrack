@@ -17,7 +17,7 @@ export interface Subscription {
 export interface SubscriptionFormData {
   name: string
   service_name: string
-  cost: number
+  cost: string
   currency: string
   billing_cycle: 'monthly' | 'yearly'
   start_date: string
