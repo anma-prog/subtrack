@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Subscription, SubscriptionFormData } from '../types'
 import { X } from 'lucide-react'
 
@@ -14,20 +14,52 @@ export default function SubscriptionForm({
   initial: Subscription | null
 }) {
   const [data, setData] = useState<SubscriptionFormData>({
-    name: initial?.name || '',
-    service_name: initial?.service_name || '',
-    cost: initial?.cost || 0,
-    currency: initial?.currency || 'RUB',
-    billing_cycle: initial?.billing_cycle || 'monthly',
-    start_date: initial?.start_date
-      ? new Date(initial.start_date).toISOString().slice(0, 16)
-      : new Date().toISOString().slice(0, 16),
-    end_date: initial?.end_date
-      ? new Date(initial.end_date).toISOString().slice(0, 16)
-      : '',
-    status: initial?.status || 'active',
-    category: initial?.category || 'Прочее',
+    name: '',
+    service_name: '',
+    cost: '',
+    currency: 'RUB',
+    billing_cycle: 'monthly',
+    start_date: new Date().toISOString().slice(0, 16),
+    end_date: '',
+    status: 'active',
+    category: 'Прочее',
   })
+  const [setEndDateManually, setSetEndDateManually] = useState(false)
+
+  // Сбрасываем форму при каждом открытии, чтобы подставить данные редактирования
+  useEffect(() => {
+    if (open && initial) {
+      setData({
+        name: initial.name,
+        service_name: initial.service_name,
+        cost: String(initial.cost ?? ''),
+        currency: initial.currency,
+        billing_cycle: initial.billing_cycle,
+        start_date: initial.start_date
+          ? new Date(initial.start_date).toISOString().slice(0, 16)
+          : new Date().toISOString().slice(0, 16),
+        end_date: initial.end_date
+          ? new Date(initial.end_date).toISOString().slice(0, 16)
+          : '',
+        status: initial.status,
+        category: initial.category ?? 'Прочее',
+      })
+      setSetEndDateManually(!!initial.end_date)
+    } else if (open && !initial) {
+      setData({
+        name: '',
+        service_name: '',
+        cost: '',
+        currency: 'RUB',
+        billing_cycle: 'monthly',
+        start_date: new Date().toISOString().slice(0, 16),
+        end_date: '',
+        status: 'active',
+        category: 'Прочее',
+      })
+      setSetEndDateManually(false)
+    }
+  }, [open, initial])
 
   if (!open) return null
 
@@ -62,10 +94,16 @@ export default function SubscriptionForm({
             <div>
               <label className="block text-xs font-medium text-gray-700 mb-1">Стоимость</label>
               <input
-                type="number"
+                type="text"
+                inputMode="decimal"
                 className="w-full border rounded px-3 py-2 focus:ring-2 focus:ring-indigo-500 outline-none"
                 value={data.cost}
-                onChange={(e) => setData({ ...data, cost: parseFloat(e.target.value) || 0 })}
+                onChange={(e) =>
+                  setData({
+                    ...data,
+                    cost: e.target.value.replace(/[^0-9.,]/g, ''),
+                  })
+                }
               />
             </div>
             <div>
@@ -102,6 +140,19 @@ export default function SubscriptionForm({
                 onChange={(e) => setData({ ...data, start_date: e.target.value })}
               />
             </div>
+            <div className="flex items-end">
+              <label className="flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={setEndDateManually}
+                  onChange={(e) => setSetEndDateManually(e.target.checked)}
+                  className="rounded text-indigo-600 focus:ring-indigo-500"
+                />
+                Указать период действия самому
+              </label>
+            </div>
+          </div>
+          {setEndDateManually && (
             <div>
               <label className="block text-xs font-medium text-gray-700 mb-1">Дата окончания</label>
               <input
@@ -111,7 +162,7 @@ export default function SubscriptionForm({
                 onChange={(e) => setData({ ...data, end_date: e.target.value || null })}
               />
             </div>
-          </div>
+          )}
           <div>
             <label className="block text-xs font-medium text-gray-700 mb-1">Категория</label>
             <input

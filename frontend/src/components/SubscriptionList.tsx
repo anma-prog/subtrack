@@ -8,7 +8,7 @@ type Tab = 'active' | 'expired' | 'deleted'
 
 const TAB_LABEL: Record<Tab, string> = {
   active: 'Активные',
-  expired: 'Истёчные',
+  expired: 'Просроченные',
   deleted: 'Удалённые',
 }
 
@@ -45,10 +45,15 @@ export default function SubscriptionList() {
   }
 
   const handleSave = async (data: SubscriptionFormData) => {
+    const payload = {
+      ...data,
+      cost: parseFloat(data.cost.replace(',', '.')) || 0,
+      end_date: data.end_date || null,
+    }
     if (editing) {
-      await subAPI.update(editing.id, data)
+      await subAPI.update(editing.id, payload)
     } else {
-      await subAPI.create(data)
+      await subAPI.create(payload)
     }
     setOpen(false)
     setEditing(null)
@@ -56,19 +61,30 @@ export default function SubscriptionList() {
   }
 
   const handleDelete = async (id: number) => {
-    if (!confirm('Удалить подписку?')) return
-    await subAPI.remove(id)
+    if (!confirm('Переместить подписку в удалённые?')) return
+    await subAPI.remove(id) // мягкое удаление (статус -> deleted)
     load()
   }
 
-  const handleStatus = async (id: number, status: string) => {
-    await subAPI.setStatus(id, status)
+  const handleRestore = async (id: number) => {
+    await subAPI.restore(id) // восстановить из удалённых в активные
+    load()
+  }
+
+  const handleRemovePermanent = async (id: number) => {
+    if (!confirm('Полностью удалить подписку без возможности восстановления?')) return
+    await subAPI.removePermanent(id) // физическое удаление
+    load()
+  }
+
+  const handleRenew = async (id: number) => {
+    await subAPI.renew(id) // продлить: создаёт новую active с сегодняшней датой, старая остаётся expired
     load()
   }
 
   const statusMap: Record<string, { label: string; color: string }> = {
     active: { label: 'Активная', color: 'bg-green-100 text-green-700' },
-    expired: { label: 'Истёчная', color: 'bg-red-100 text-red-700' },
+    expired: { label: 'Просроченная', color: 'bg-red-100 text-red-700' },
     deleted: { label: 'Удалённая', color: 'bg-gray-100 text-gray-600' },
   }
 
@@ -151,34 +167,53 @@ export default function SubscriptionList() {
                     <Clock className="w-3 h-3" /> Завершится скоро
                   </div>
                 )}
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-1">
                   <button
                     onClick={() => { setEditing(s); setOpen(true) }}
-                    className="flex-1 px-3 py-1.5 text-xs bg-gray-100 text-gray-700 rounded hover:bg-gray-200 transition"
+                    className="flex-1 px-2 py-1 text-xs bg-gray-100 text-gray-700 rounded hover:bg-gray-200 transition whitespace-nowrap"
                   >
                     <Edit2 className="w-3 h-3 mr-1" /> Редактировать
                   </button>
-                  <button
-                    onClick={() => handleDelete(s.id)}
-                    className="px-3 py-1.5 text-xs bg-gray-100 text-gray-700 rounded hover:bg-gray-200 transition"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                  {s.status === 'active' && (
-                    <button
-                      onClick={() => handleStatus(s.id, 'expired')}
-                      className="px-3 py-1.5 text-xs bg-red-50 text-red-600 rounded hover:bg-red-100 transition"
-                    >
-                      Истёкло
-                    </button>
-                  )}
-                  {s.status === 'expired' && (
-                    <button
-                      onClick={() => handleStatus(s.id, 'active')}
-                      className="px-3 py-1.5 text-xs bg-green-50 text-green-600 rounded hover:bg-green-100 transition"
-                    >
-                      Активна
-                    </button>
+                  {s.status === 'deleted' ? (
+                    <>
+                      <button
+                        onClick={() => handleRestore(s.id)}
+                        className="px-2 py-1 text-xs bg-green-50 text-green-600 rounded hover:bg-green-100 transition whitespace-nowrap"
+                      >
+                        Вернуть
+                      </button>
+                      <button
+                        onClick={() => handleRemovePermanent(s.id)}
+                        className="px-2 py-1 text-xs bg-red-50 text-red-600 rounded hover:bg-red-100 transition whitespace-nowrap"
+                      >
+                        Удалить полностью
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        onClick={() => handleDelete(s.id)}
+                        className="px-2 py-1 text-xs bg-gray-100 text-gray-700 rounded hover:bg-gray-200 transition whitespace-nowrap"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                      {s.status === 'active' && (
+                        <button
+                          onClick={() => handleStatus(s.id, 'expired')}
+                          className="px-2 py-1 text-xs bg-red-50 text-red-600 rounded hover:bg-red-100 transition whitespace-nowrap"
+                        >
+                          Просрочена
+                        </button>
+                      )}
+                      {s.status === 'expired' && (
+                        <button
+                          onClick={() => handleRenew(s.id)}
+                          className="px-2 py-1 text-xs bg-green-50 text-green-600 rounded hover:bg-green-100 transition whitespace-nowrap"
+                        >
+                          Продлить
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
