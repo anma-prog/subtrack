@@ -82,6 +82,19 @@ class SpendingSummary(BaseModel):
     by_category: List[dict]
 
 
+class SubscriptionHistoryItem(BaseModel):
+    id: int
+    name: str
+    cost: float
+    currency: str
+    status: str
+
+
+class MonthlySubscriptionHistory(BaseModel):
+    month: str
+    subscriptions: List[SubscriptionHistoryItem]
+
+
 # ---------- AI ----------
 class AIRequest(BaseModel):
     message: str
@@ -91,3 +104,4 @@ class AIResponse(BaseModel):
     reply: str
     action: Optional[str] = None
     action_data: Optional[dict] = None
+    success: bool = True

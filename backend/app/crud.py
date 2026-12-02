@@ -22,6 +22,32 @@ def create_user(db: Session, user: schemas.UserCreate, hashed_password: str):
     return db_user
 
 
+def get_or_create_user_by_alice_id(db: Session, alice_id: str):
+    """Возвращает/создаёт пользователя по session.user_id из Яндекс Диалогов.
+
+    Возвращает None, если alice_id пустой или 'anonymous' — такому
+    пользователю нельзя доверять операции с подписками.
+    """
+    if not alice_id or alice_id == "anonymous":
+        return None
+
+    user = db.query(models.User).filter(models.User.alice_id == alice_id).first()
+    if user is not None:
+        return user
+
+    user = models.User(
+        email=f"alice_{alice_id}@local",
+        hashed_password="",       # вход только через Алису
+        is_active=True,
+        alice_id=alice_id,
+        created_at=datetime.utcnow(),
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
 def get_subscription(db: Session, subscription_id: int, user_id: int):
     return (
         db.query(models.Subscription)
@@ -82,12 +108,25 @@ def update_subscription(
 
 
 def delete_subscription(db: Session, subscription_id: int, user_id: int):
+    """Мягкое удаление: устанавливает статус 'deleted' (запись остаётся в БД)."""
+    db_sub = get_subscription(db, subscription_id, user_id)
+    if not db_sub:
+        return None
+    db_sub.status = "deleted"
+    db_sub.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(db_sub)
+    return db_sub
+
+
+def hard_delete_subscription(db: Session, subscription_id: int, user_id: int):
+    """Физическое удаление записи из БД. Возвращает True если удалено, None если не найдено."""
     db_sub = get_subscription(db, subscription_id, user_id)
     if not db_sub:
         return None
     db.delete(db_sub)
     db.commit()
-    return db_sub
+    return True
 
 
 def set_subscription_status(
@@ -109,3 +148,50 @@ def get_all_user_subscriptions(db: Session, user_id: int):
         .filter(models.Subscription.user_id == user_id)
         .all()
     )
+
+
+def get_subscription_by_name(db: Session, user_id: int, name: str):
+    """Найти подписку пользователя по названию (частичное совпадение, регистронезависимо)."""
+    return (
+        db.query(models.Subscription)
+        .filter(
+            models.Subscription.user_id == user_id,
+            models.Subscription.name.ilike(f"%{name}%"),
+            models.Subscription.status != "deleted",
+        )
+        .first()
+    )
+
+
+def auto_expire_subscriptions(db: Session, user_id: int):
+    """Переводит активные подписки с прошедшей end_date в статус 'expired'."""
+    now = datetime.utcnow()
+    subs = (
+        db.query(models.Subscription)
+        .filter(
+            models.Subscription.user_id == user_id,
+            models.Subscription.status == "active",
+            models.Subscription.end_date.isnot(None),
+            models.Subscription.end_date < now,
+        )
+        .all()
+    )
+    for s in subs:
+        s.status = "expired"
+        s.updated_at = now
+    db.commit()
+    return subs
+
+
+def renew_subscription(db: Session, subscription_id: int, user_id: int):
+    """Продлить подписку: статус -> active, start_date = сегодня, end_date = None."""
+    sub = get_subscription(db, subscription_id, user_id)
+    if not sub:
+        return None
+    sub.status = "active"
+    sub.start_date = datetime.utcnow()
+    sub.end_date = None
+    sub.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(sub)
+    return sub
