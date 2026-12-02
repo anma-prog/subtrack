@@ -1,8 +1,15 @@
+import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .database import create_tables
 from .routers import auth, subscriptions, analytics, alice
+
+# Настройка логирования — видно в консоли при запуске uvicorn
+logging.basicConfig(
+    level=logging.DEBUG,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
 
 app = FastAPI(title="SubTrack API", version="1.0.0")
 

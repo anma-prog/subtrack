@@ -14,6 +14,8 @@ def list_subscriptions(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    # Автоматически переводим истёкшие активные подписки в 'expired'
+    crud.auto_expire_subscriptions(db, current_user.id)
     return crud.get_subscriptions(db, current_user.id, status=status)
 
 
@@ -51,26 +53,61 @@ def update_subscription(
     return sub
 
 
-@router.delete("/{subscription_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{subscription_id}", response_model=schemas.SubscriptionRead)
 def delete_subscription(
     subscription_id: int,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    """Мягкое удаление: активная/истёчная подписка переходит в статус 'deleted'."""
     sub = crud.delete_subscription(db, subscription_id, current_user.id)
     if not sub:
+        raise HTTPException(status_code=404, detail="Подписка не найдена")
+    return sub
+
+
+@router.patch("/{subscription_id}/restore", response_model=schemas.SubscriptionRead)
+def restore_subscription(
+    subscription_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Восстановить удалённую подписку (статус -> 'active')."""
+    sub = crud.get_subscription(db, subscription_id, current_user.id)
+    if not sub:
+        raise HTTPException(status_code=404, detail="Подписка не найдена")
+    if sub.status != "deleted":
+        raise HTTPException(status_code=400, detail="Можно восстановить только удалённую подписку")
+    sub = crud.set_subscription_status(db, subscription_id, current_user.id, "active")
+    return sub
+
+
+@router.delete("/{subscription_id}/permanent", status_code=status.HTTP_204_NO_CONTENT)
+def delete_subscription_permanent(
+    subscription_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Физическое удаление только для уже удалённых подписок."""
+    sub = crud.get_subscription(db, subscription_id, current_user.id)
+    if not sub:
+        raise HTTPException(status_code=404, detail="Подписка не найдена")
+    if sub.status != "deleted":
+        raise HTTPException(status_code=400, detail="Можно полностью удалить только удалённую подписку")
+    result = crud.hard_delete_subscription(db, subscription_id, current_user.id)
+    if not result:
         raise HTTPException(status_code=404, detail="Подписка не найдена")
     return None
 
 
-@router.patch("/{subscription_id}/status", response_model=schemas.SubscriptionRead)
-def set_status(
+@router.post("/{subscription_id}/renew", response_model=schemas.SubscriptionRead)
+def renew_subscription_endpoint(
     subscription_id: int,
-    status_in: str,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    sub = crud.set_subscription_status(db, subscription_id, current_user.id, status_in)
+    """Продлить подписку: старая остаётся expired, создаётся новая active с сегодняшней датой."""
+    sub = crud.renew_subscription(db, subscription_id, current_user.id)
     if not sub:
         raise HTTPException(status_code=404, detail="Подписка не найдена")
     return sub
