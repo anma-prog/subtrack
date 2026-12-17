@@ -26,3 +26,21 @@ def get_db():
 
 def create_tables():
     Base.metadata.create_all(bind=engine)
+    _ensure_alice_column()
+
+
+def _ensure_alice_column():
+    """Старые тома Postgres создавались без alice_id — колонка добавляется на старте."""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(engine)
+    if "users" not in inspector.get_table_names():
+        return
+    columns = {col["name"] for col in inspector.get_columns("users")}
+    if "alice_id" in columns:
+        return
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE users ADD COLUMN alice_id VARCHAR"))
+        conn.execute(
+            text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_alice_id ON users (alice_id)")
+        )

@@ -1,6 +1,6 @@
 import enum
 from datetime import datetime
-from sqlalchemy import Boolean, Column, DateTime, Enum, Float, ForeignKey, Integer, String
+from sqlalchemy import Boolean, Column, DateTime, Enum, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
 
 from .database import Base
@@ -23,6 +23,7 @@ class User(Base):
     id = Column(Integer, primary_key=True, index=True)
     email = Column(String, unique=True, index=True, nullable=False)
     hashed_password = Column(String, nullable=False)
+    alice_id = Column(String, unique=True, index=True, nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
@@ -53,3 +54,16 @@ class Subscription(Base):
     )
 
     owner = relationship("User", back_populates="subscriptions")
+
+
+class DialogState(Base):
+    """Память диалога с Алисой: реплики и незаконченное действие."""
+
+    __tablename__ = "dialog_states"
+
+    user_id = Column(Integer, ForeignKey("users.id"), primary_key=True)
+    history = Column(Text, nullable=False, default="[]")
+    pending = Column(Text, nullable=True)
+    focus_subscription_id = Column(Integer, nullable=True)
+    focus_name = Column(String, nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow)

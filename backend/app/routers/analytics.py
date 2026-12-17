@@ -6,7 +6,13 @@ from sqlalchemy.orm import Session
 
 from .. import crud
 from ..deps import get_current_user, get_db
-from ..schemas import SpendingSummary, MonthlySpending, SubscriptionHistoryItem, MonthlySubscriptionHistory
+from ..schemas import (
+    CurrencySpending,
+    SpendingSummary,
+    MonthlySpending,
+    SubscriptionHistoryItem,
+    MonthlySubscriptionHistory,
+)
 
 router = APIRouter()
 
@@ -26,15 +32,39 @@ def get_analytics(
     now = datetime.utcnow()
     current_month_key = now.strftime("%Y-%m")
 
-    # --- Текущий месяц: только АКТИВНЫЕ подписки ---
+    # --- Текущий месяц: только АКТИВНЫЕ подписки, отдельно по валютам ---
     active_subs = [s for s in relevant if s.status == "active"]
-    monthly_total = sum(s.cost for s in active_subs if s.billing_cycle == "monthly")
-    yearly_total = sum(s.cost for s in active_subs if s.billing_cycle == "yearly") / 12.0
-    total_per_month = monthly_total + yearly_total
 
-    # --- Исторические месяцы: все подписки (активные + истёкшие) за период их действия ---
+    def _monthly_share(sub) -> float:
+        cycle = sub.billing_cycle.value if hasattr(sub.billing_cycle, "value") else sub.billing_cycle
+        return sub.cost if cycle == "monthly" else sub.cost / 12.0
+
+    per_currency: dict = defaultdict(float)
+    for s in active_subs:
+        per_currency[s.currency or "RUB"] += _monthly_share(s)
+
+    by_currency = [
+        CurrencySpending(
+            currency=currency,
+            monthly_total=round(total, 2),
+            yearly_total=round(total * 12, 2),
+        )
+        for currency, total in sorted(per_currency.items())
+    ]
+    if len(by_currency) == 1:
+        total_per_month = by_currency[0].monthly_total
+    else:
+        total_per_month = round(per_currency.get("RUB", 0.0), 2)
+
+    currencies = {(s.currency or "RUB") for s in active_subs}
+    mixed_currencies = len(currencies) > 1
+    chart_subs = [
+        s for s in relevant if not mixed_currencies or (s.currency or "RUB") == "RUB"
+    ]
+
+    # --- Исторические месяцы: подписки за период их действия ---
     by_month: dict = defaultdict(float)
-    for s in relevant:
+    for s in chart_subs:
         start = s.start_date
         if s.end_date:
             end = s.end_date
@@ -54,8 +84,7 @@ def get_analytics(
                 else:
                     cursor = cursor.replace(month=cursor.month + 1)
                 continue
-            share = s.cost if s.billing_cycle == "monthly" else s.cost / 12.0
-            by_month[month_str] += share
+            by_month[month_str] += _monthly_share(s)
             if cursor.month == 12:
                 cursor = cursor.replace(year=cursor.year + 1, month=1)
             else:
@@ -68,14 +97,17 @@ def get_analytics(
     by_cat: dict = defaultdict(float)
     # Категории считаем только по активным подпискам
     for s in active_subs:
-        share = s.cost if s.billing_cycle == "monthly" else s.cost / 12.0
-        by_cat[s.category or "Прочее"] += share
+        label = s.category or "Прочее"
+        if mixed_currencies:
+            label = f"{label} · {s.currency or 'RUB'}"
+        by_cat[label] += _monthly_share(s)
 
     return SpendingSummary(
         monthly_total=round(total_per_month, 2),
         yearly_total=round(total_per_month * 12, 2),
         by_month=by_month_list,
         by_category=[{"category": k, "total": round(v, 2)} for k, v in by_cat.items()],
+        by_currency=by_currency,
     )
 
 

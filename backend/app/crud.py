@@ -68,7 +68,11 @@ def get_subscriptions(
 ):
     query = db.query(models.Subscription).filter(models.Subscription.user_id == user_id)
     if status:
-        query = query.filter(models.Subscription.status == status)
+        try:
+            status_enum = models.SubscriptionStatus(status)
+        except ValueError:
+            return []
+        query = query.filter(models.Subscription.status == status_enum)
     return query.offset(skip).limit(limit).all()
 
 
@@ -79,10 +83,10 @@ def create_subscription(db: Session, sub: schemas.SubscriptionCreate, user_id: i
         service_name=sub.service_name,
         cost=sub.cost,
         currency=sub.currency,
-        billing_cycle=sub.billing_cycle,
+        billing_cycle=models.BillingCycle(sub.billing_cycle),
         start_date=sub.start_date,
         end_date=sub.end_date,
-        status=sub.status,
+        status=models.SubscriptionStatus(sub.status),
         category=sub.category,
         created_at=datetime.utcnow(),
     )
@@ -100,6 +104,10 @@ def update_subscription(
         return None
     update_data = sub.model_dump(exclude_unset=True)
     for field, value in update_data.items():
+        if field == "billing_cycle" and value is not None:
+            value = models.BillingCycle(value)
+        if field == "status" and value is not None:
+            value = models.SubscriptionStatus(value)
         setattr(db_sub, field, value)
     db_sub.updated_at = datetime.utcnow()
     db.commit()
@@ -112,7 +120,7 @@ def delete_subscription(db: Session, subscription_id: int, user_id: int):
     db_sub = get_subscription(db, subscription_id, user_id)
     if not db_sub:
         return None
-    db_sub.status = "deleted"
+    db_sub.status = models.SubscriptionStatus.deleted
     db_sub.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(db_sub)
@@ -135,7 +143,7 @@ def set_subscription_status(
     db_sub = get_subscription(db, subscription_id, user_id)
     if not db_sub:
         return None
-    db_sub.status = status
+    db_sub.status = models.SubscriptionStatus(status)
     db_sub.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(db_sub)
@@ -150,6 +158,45 @@ def get_all_user_subscriptions(db: Session, user_id: int):
     )
 
 
+def get_dialog_state(db: Session, user_id: int):
+    return (
+        db.query(models.DialogState)
+        .filter(models.DialogState.user_id == user_id)
+        .first()
+    )
+
+
+def save_dialog_state(
+    db: Session,
+    user_id: int,
+    history: str,
+    pending: Optional[str],
+    focus_subscription_id: Optional[int],
+    focus_name: Optional[str],
+):
+    row = get_dialog_state(db, user_id)
+    now = datetime.utcnow()
+    if row is None:
+        row = models.DialogState(
+            user_id=user_id,
+            history=history,
+            pending=pending,
+            focus_subscription_id=focus_subscription_id,
+            focus_name=focus_name,
+            updated_at=now,
+        )
+        db.add(row)
+    else:
+        row.history = history
+        row.pending = pending
+        row.focus_subscription_id = focus_subscription_id
+        row.focus_name = focus_name
+        row.updated_at = now
+    db.commit()
+    db.refresh(row)
+    return row
+
+
 def get_subscription_by_name(db: Session, user_id: int, name: str):
     """Найти подписку пользователя по названию (частичное совпадение, регистронезависимо)."""
     return (
@@ -157,7 +204,7 @@ def get_subscription_by_name(db: Session, user_id: int, name: str):
         .filter(
             models.Subscription.user_id == user_id,
             models.Subscription.name.ilike(f"%{name}%"),
-            models.Subscription.status != "deleted",
+            models.Subscription.status != models.SubscriptionStatus.deleted,
         )
         .first()
     )
@@ -170,28 +217,43 @@ def auto_expire_subscriptions(db: Session, user_id: int):
         db.query(models.Subscription)
         .filter(
             models.Subscription.user_id == user_id,
-            models.Subscription.status == "active",
+            models.Subscription.status == models.SubscriptionStatus.active,
             models.Subscription.end_date.isnot(None),
             models.Subscription.end_date < now,
         )
         .all()
     )
     for s in subs:
-        s.status = "expired"
+        s.status = models.SubscriptionStatus.expired
         s.updated_at = now
     db.commit()
     return subs
 
 
 def renew_subscription(db: Session, subscription_id: int, user_id: int):
-    """Продлить подписку: статус -> active, start_date = сегодня, end_date = None."""
+    """Продлить подписку: прежняя запись остаётся истёкшей, создаётся новая активная."""
     sub = get_subscription(db, subscription_id, user_id)
-    if not sub:
+    if not sub or sub.status == models.SubscriptionStatus.deleted:
         return None
-    sub.status = "active"
-    sub.start_date = datetime.utcnow()
-    sub.end_date = None
-    sub.updated_at = datetime.utcnow()
+    now = datetime.utcnow()
+    if sub.status == models.SubscriptionStatus.active:
+        sub.status = models.SubscriptionStatus.expired
+        sub.end_date = now
+        sub.updated_at = now
+    new_sub = models.Subscription(
+        user_id=user_id,
+        name=sub.name,
+        service_name=sub.service_name,
+        cost=sub.cost,
+        currency=sub.currency,
+        billing_cycle=sub.billing_cycle,
+        start_date=now,
+        end_date=None,
+        status=models.SubscriptionStatus.active,
+        category=sub.category,
+        created_at=now,
+    )
+    db.add(new_sub)
     db.commit()
-    db.refresh(sub)
-    return sub
+    db.refresh(new_sub)
+    return new_sub

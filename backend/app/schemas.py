@@ -1,6 +1,6 @@
 from datetime import datetime
-from typing import List, Optional
-from pydantic import BaseModel, EmailStr
+from typing import List, Literal, Optional
+from pydantic import BaseModel, EmailStr, Field
 
 
 # ---------- User ----------
@@ -9,7 +9,7 @@ class UserBase(BaseModel):
 
 
 class UserCreate(UserBase):
-    password: str
+    password: str = Field(min_length=6, max_length=72)
 
 
 class UserRead(UserBase):
@@ -36,10 +36,10 @@ class SubscriptionBase(BaseModel):
     service_name: str
     cost: float
     currency: str = "RUB"
-    billing_cycle: str = "monthly"
+    billing_cycle: Literal["monthly", "yearly"] = "monthly"
     start_date: datetime
     end_date: Optional[datetime] = None
-    status: str = "active"
+    status: Literal["active", "expired", "deleted"] = "active"
     category: Optional[str] = None
 
 
@@ -52,10 +52,10 @@ class SubscriptionUpdate(BaseModel):
     service_name: Optional[str] = None
     cost: Optional[float] = None
     currency: Optional[str] = None
-    billing_cycle: Optional[str] = None
+    billing_cycle: Optional[Literal["monthly", "yearly"]] = None
     start_date: Optional[datetime] = None
     end_date: Optional[datetime] = None
-    status: Optional[str] = None
+    status: Optional[Literal["active", "expired", "deleted"]] = None
     category: Optional[str] = None
 
 
@@ -75,11 +75,18 @@ class MonthlySpending(BaseModel):
     total: float
 
 
+class CurrencySpending(BaseModel):
+    currency: str
+    monthly_total: float
+    yearly_total: float
+
+
 class SpendingSummary(BaseModel):
     monthly_total: float
     yearly_total: float
     by_month: List[MonthlySpending]
     by_category: List[dict]
+    by_currency: List[CurrencySpending] = []
 
 
 class SubscriptionHistoryItem(BaseModel):
@@ -96,8 +103,14 @@ class MonthlySubscriptionHistory(BaseModel):
 
 
 # ---------- AI ----------
+class ChatTurn(BaseModel):
+    role: str
+    text: str
+
+
 class AIRequest(BaseModel):
     message: str
+    history: Optional[List[ChatTurn]] = None
 
 
 class AIResponse(BaseModel):
