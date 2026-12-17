@@ -54,4 +54,18 @@ export interface SpendingSummary {
   yearly_total: number
   by_month: MonthlySpending[]
   by_category: Array<{ category: string; total: number }>
+  by_currency: Array<{ currency: string; monthly_total: number; yearly_total: number }>
+}
+
+export interface SubscriptionHistoryItem {
+  id: number
+  name: string
+  cost: number
+  currency: string
+  status: string
+}
+
+export interface MonthlySubscriptionHistory {
+  month: string
+  subscriptions: SubscriptionHistoryItem[]
 }

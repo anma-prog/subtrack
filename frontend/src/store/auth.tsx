@@ -68,7 +68,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   if (isLoading) {
-    return null
+    return (
+      <div className="min-h-screen grid place-items-center bg-paper">
+        <div className="spinner" />
+      </div>
+    )
   }
 
   return (

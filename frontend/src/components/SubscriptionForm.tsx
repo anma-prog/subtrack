@@ -2,6 +2,28 @@ import { useState, useEffect } from 'react'
 import { Subscription, SubscriptionFormData } from '../types'
 import { X } from 'lucide-react'
 
+function toDatetimeLocal(value: string) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value.slice(0, 16)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+const emptyForm = (): SubscriptionFormData => ({
+  name: '',
+  service_name: '',
+  cost: '',
+  currency: 'RUB',
+  billing_cycle: 'monthly',
+  start_date: toDatetimeLocal(new Date().toISOString()),
+  end_date: '',
+  status: 'active',
+  category: 'Прочее',
+})
+
+const fieldClass =
+  'w-full bg-paper border border-line rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-pine/30'
+
 export default function SubscriptionForm({
   open,
   onClose,
@@ -13,22 +35,12 @@ export default function SubscriptionForm({
   onSave: (data: SubscriptionFormData) => void
   initial: Subscription | null
 }) {
-  const [data, setData] = useState<SubscriptionFormData>({
-    name: '',
-    service_name: '',
-    cost: '',
-    currency: 'RUB',
-    billing_cycle: 'monthly',
-    start_date: new Date().toISOString().slice(0, 16),
-    end_date: '',
-    status: 'active',
-    category: 'Прочее',
-  })
+  const [data, setData] = useState<SubscriptionFormData>(emptyForm())
   const [setEndDateManually, setSetEndDateManually] = useState(false)
 
-  // Сбрасываем форму при каждом открытии, чтобы подставить данные редактирования
   useEffect(() => {
-    if (open && initial) {
+    if (!open) return
+    if (initial) {
       setData({
         name: initial.name,
         service_name: initial.service_name,
@@ -36,27 +48,15 @@ export default function SubscriptionForm({
         currency: initial.currency,
         billing_cycle: initial.billing_cycle,
         start_date: initial.start_date
-          ? new Date(initial.start_date).toISOString().slice(0, 16)
-          : new Date().toISOString().slice(0, 16),
-        end_date: initial.end_date
-          ? new Date(initial.end_date).toISOString().slice(0, 16)
-          : '',
+          ? toDatetimeLocal(initial.start_date)
+          : toDatetimeLocal(new Date().toISOString()),
+        end_date: initial.end_date ? toDatetimeLocal(initial.end_date) : '',
         status: initial.status,
         category: initial.category ?? 'Прочее',
       })
       setSetEndDateManually(!!initial.end_date)
-    } else if (open && !initial) {
-      setData({
-        name: '',
-        service_name: '',
-        cost: '',
-        currency: 'RUB',
-        billing_cycle: 'monthly',
-        start_date: new Date().toISOString().slice(0, 16),
-        end_date: '',
-        status: 'active',
-        category: 'Прочее',
-      })
+    } else {
+      setData(emptyForm())
       setSetEndDateManually(false)
     }
   }, [open, initial])
@@ -64,130 +64,120 @@ export default function SubscriptionForm({
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={onClose}>
-      <div className="bg-white w-full max-w-md rounded-2xl shadow-xl p-6 mx-4" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="font-bold text-lg">{initial ? 'Редактировать' : 'Новая подписка'}</h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4" onClick={onClose}>
+      <div
+        className="bg-card w-full max-w-md rounded-3xl shadow-card p-6 max-h-[90vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between mb-5">
+          <h3 className="font-display text-2xl">{initial ? 'Редактировать' : 'Новая подписка'}</h3>
+          <button onClick={onClose} className="text-ink-faint hover:text-ink" type="button">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={(e) => { e.preventDefault(); onSave(data) }} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">Название</label>
-            <input
-              className="w-full border rounded px-3 py-2 focus:ring-2 focus:ring-indigo-500 outline-none"
-              value={data.name}
-              onChange={(e) => setData({ ...data, name: e.target.value })}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">Сервис</label>
-            <input
-              className="w-full border rounded px-3 py-2 focus:ring-2 focus:ring-indigo-500 outline-none"
-              value={data.service_name}
-              onChange={(e) => setData({ ...data, service_name: e.target.value })}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Стоимость</label>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            onSave({ ...data, end_date: setEndDateManually ? data.end_date || null : null })
+          }}
+          className="space-y-4"
+        >
+          <label className="block">
+            <span className="block text-xs font-medium text-ink-soft mb-1">Название</span>
+            <input required className={fieldClass} value={data.name} onChange={(e) => setData({ ...data, name: e.target.value })} />
+          </label>
+          <label className="block">
+            <span className="block text-xs font-medium text-ink-soft mb-1">Сервис</span>
+            <input required className={fieldClass} value={data.service_name} onChange={(e) => setData({ ...data, service_name: e.target.value })} />
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="block text-xs font-medium text-ink-soft mb-1">Стоимость</span>
               <input
+                required
                 type="text"
                 inputMode="decimal"
-                className="w-full border rounded px-3 py-2 focus:ring-2 focus:ring-indigo-500 outline-none"
+                className={fieldClass}
                 value={data.cost}
-                onChange={(e) =>
-                  setData({
-                    ...data,
-                    cost: e.target.value.replace(/[^0-9.,]/g, ''),
-                  })
-                }
+                onChange={(e) => setData({ ...data, cost: e.target.value.replace(/[^0-9.,]/g, '') })}
               />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Валюта</label>
-              <select
-                className="w-full border rounded px-3 py-2 focus:ring-2 focus:ring-indigo-500 outline-none"
-                value={data.currency}
-                onChange={(e) => setData({ ...data, currency: e.target.value })}
-              >
+            </label>
+            <label className="block">
+              <span className="block text-xs font-medium text-ink-soft mb-1">Валюта</span>
+              <select className={fieldClass} value={data.currency} onChange={(e) => setData({ ...data, currency: e.target.value })}>
                 <option>RUB</option>
                 <option>USD</option>
                 <option>EUR</option>
               </select>
-            </div>
+            </label>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">Цикл оплаты</label>
+          <label className="block">
+            <span className="block text-xs font-medium text-ink-soft mb-1">Цикл оплаты</span>
             <select
-              className="w-full border rounded px-3 py-2 focus:ring-2 focus:ring-indigo-500 outline-none"
+              className={fieldClass}
               value={data.billing_cycle}
-              onChange={(e) => setData({ ...data, billing_cycle: e.target.value })}
+              onChange={(e) => setData({ ...data, billing_cycle: e.target.value as SubscriptionFormData['billing_cycle'] })}
             >
               <option value="monthly">Ежемесячно</option>
               <option value="yearly">Ежегодно</option>
             </select>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Дата начала</label>
-              <input
-                type="datetime-local"
-                className="w-full border rounded px-3 py-2 focus:ring-2 focus:ring-indigo-500 outline-none"
-                value={data.start_date}
-                onChange={(e) => setData({ ...data, start_date: e.target.value })}
-              />
-            </div>
-            <div className="flex items-end">
-              <label className="flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={setEndDateManually}
-                  onChange={(e) => setSetEndDateManually(e.target.checked)}
-                  className="rounded text-indigo-600 focus:ring-indigo-500"
-                />
-                Указать период действия самому
-              </label>
-            </div>
-          </div>
-          {setEndDateManually && (
-            <div>
-              <label className="block text-xs font-medium text-gray-700 mb-1">Дата окончания</label>
-              <input
-                type="datetime-local"
-                className="w-full border rounded px-3 py-2 focus:ring-2 focus:ring-indigo-500 outline-none"
-                value={data.end_date}
-                onChange={(e) => setData({ ...data, end_date: e.target.value || null })}
-              />
-            </div>
-          )}
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">Категория</label>
+          </label>
+          <label className="block">
+            <span className="block text-xs font-medium text-ink-soft mb-1">Дата начала</span>
             <input
-              className="w-full border rounded px-3 py-2 focus:ring-2 focus:ring-indigo-500 outline-none"
-              value={data.category}
-              onChange={(e) => setData({ ...data, category: e.target.value })}
+              type="datetime-local"
+              required
+              className={fieldClass}
+              value={data.start_date}
+              onChange={(e) => setData({ ...data, start_date: e.target.value })}
             />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">Статус</label>
+          </label>
+          <label className="flex items-center gap-2 text-sm text-ink-soft">
+            <input
+              type="checkbox"
+              checked={setEndDateManually}
+              onChange={(e) => {
+                setSetEndDateManually(e.target.checked)
+                if (!e.target.checked) setData({ ...data, end_date: '' })
+              }}
+              className="accent-pine"
+            />
+            Указать дату окончания
+          </label>
+          {setEndDateManually && (
+            <label className="block">
+              <span className="block text-xs font-medium text-ink-soft mb-1">Дата окончания</span>
+              <input
+                type="datetime-local"
+                required
+                className={fieldClass}
+                value={data.end_date ?? ''}
+                onChange={(e) => setData({ ...data, end_date: e.target.value })}
+              />
+            </label>
+          )}
+          <label className="block">
+            <span className="block text-xs font-medium text-ink-soft mb-1">Категория</span>
+            <input className={fieldClass} value={data.category} onChange={(e) => setData({ ...data, category: e.target.value })} />
+          </label>
+          <label className="block">
+            <span className="block text-xs font-medium text-ink-soft mb-1">Статус</span>
             <select
-              className="w-full border rounded px-3 py-2 focus:ring-2 focus:ring-indigo-500 outline-none"
+              className={fieldClass}
               value={data.status}
-              onChange={(e) => setData({ ...data, status: e.target.value })}
+              onChange={(e) => setData({ ...data, status: e.target.value as SubscriptionFormData['status'] })}
             >
               <option value="active">Активная</option>
-              <option value="expired">Истёчная</option>
+              <option value="expired">Просроченная</option>
               <option value="deleted">Удалённая</option>
             </select>
-          </div>
-          <div className="flex gap-3 pt-4">
-            <button type="button" onClick={onClose} className="flex-1 py-2 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 transition">
+          </label>
+          <div className="flex gap-3 pt-2">
+            <button type="button" onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-line text-ink-soft hover:bg-paper">
               Отмена
             </button>
-            <button type="submit" className="flex-1 py-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition">
+            <button type="submit" className="flex-1 py-2.5 rounded-xl bg-pine text-white font-semibold hover:bg-pine-dark">
               Сохранить
             </button>
           </div>
@@ -196,4 +186,3 @@ export default function SubscriptionForm({
     </div>
   )
 }
-
