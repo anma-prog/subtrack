@@ -35,8 +35,18 @@ export const subAPI = {
   restore: (id: number) => api.patch(`/api/subscriptions/${id}/restore`),
   renew: (id: number) => api.post(`/api/subscriptions/${id}/renew`),
   removePermanent: (id: number) => api.delete(`/api/subscriptions/${id}/permanent`),
-  setStatus: (id: number, status: string) =>
-    api.patch(`/api/subscriptions/${id}/status`, status),
+}
+
+export function errorText(err: unknown): string {
+  const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+  if (typeof detail === 'string') return detail
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => (typeof item === 'object' && item && 'msg' in item ? String(item.msg) : String(item)))
+      .join(', ')
+  }
+  if (err instanceof Error) return err.message
+  return 'Не удалось выполнить запрос'
 }
 
 export const analyticsAPI = {
@@ -45,5 +55,7 @@ export const analyticsAPI = {
 }
 
 export const aiAPI = {
-  message: (message: string) => api.post('/api/alice/message', { message }),
+  history: () => api.get('/api/alice/history'),
+  message: (message: string, history: Array<{ role: string; text: string }> = []) =>
+    api.post('/api/alice/message', { message, history }),
 }

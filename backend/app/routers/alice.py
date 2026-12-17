@@ -1,31 +1,35 @@
-from fastapi import APIRouter, Depends, HTTPException, Body
+from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from .. import ai
-from ..database import SessionLocal
+from .. import ai, schemas
 from ..deps import get_current_user, get_db
 
 router = APIRouter()
 
 
-def get_db():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-@router.post("/message")
-def ai_message(
-    payload: dict = Body(...),
+@router.get("/history")
+def ai_history(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    message = payload.get("message", "")
+    return {"messages": ai.get_history(current_user.id, db)}
+
+
+@router.post("/message", response_model=schemas.AIResponse)
+def ai_message(
+    payload: schemas.AIRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    message = payload.message.strip()
     if not message:
         raise HTTPException(status_code=400, detail="Сообщение не передано")
-    return ai.process_ai_message(current_user.id, message, db)
+    client_history = (
+        [{"role": turn.role, "text": turn.text} for turn in payload.history]
+        if payload.history
+        else None
+    )
+    return ai.process_ai_message(current_user.id, message, db, client_history)
 
 
 @router.post("/webhook")
